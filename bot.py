@@ -1,0 +1,436 @@
+import os
+import discord
+import datetime
+from datetime import datetime, timedelta, timezone
+import asyncio
+import json
+import urllib.parse
+import urllib.request
+import aiohttp
+import time
+import urllib.error
+from discord import app_commands
+from discord.ext import tasks
+from zoneinfo import ZoneInfo
+from collections import Counter
+from pathlib import Path
+from dotenv import load_dotenv
+
+load_dotenv()
+
+import re
+
+TOKEN = os.getenv('TOKEN')
+API_KEY = os.getenv('API_KEY')
+GUILD = discord.Object(id = int (os.getenv('GUILD_ID')))
+ADMIN_ROLE = os.getenv('ADMIN_ROLE_ID')
+API_URL = "https://soccer.highlightly.net"
+ESTADOS_PROGRAMADO = {"Not started"}
+ARCHIVO_PARTIDOS = Path(__file__).with_name("matchesHeld.json")
+HORAS_VENTANA = 120
+ARCHIVO_LOCK = asyncio.Lock()
+HORAS_APERTURA = 48
+HORAS_BORRADO = 48
+
+competitionDic : dict = {
+    "laligaES" : 119924,
+    "serieaIT" : 115669,
+    "premierleagueEN" : 33973,
+    "ucl" : 2486,
+    "el" : 3337,
+    "bundesligaGE" : 67162,
+    "superligTU" : 173537,
+    "ligueoneFR" : 52695,
+    "cl" : 722432
+}
+
+teamsDic : dict = {
+    "Sevilla" : "Sevilla FC",
+    "Valencia" : "Valencia",
+    "Everton" : "Everton",
+    "Chelsea" : "Chelsea",
+    "Alaves" : "Alavés",
+    "Espanyol" : "Espanyol",
+    "Roma" : "AS Roma",
+    "Betis" : "Real Betis",
+    "Galatasaray" : "Galatasaray",
+    "Besiktas" : "Besiktas",
+    "Newcastle" : "Newcastle United",
+    "Manchester United" : "Manchester United",
+    "Hull City" : "Hull City",
+    "Arsenal" : "Arsenal",
+    "Aston Villa" : "Aston Villa",
+    "Atletico de Madrid" : "Atlético Madrid",
+    "Liverpool" : "Liverpool",
+    "Inter" : "Inter",
+    "Milan" : "AC Milan",
+    "Como" : "Como",
+    "Fulham" : "Fulham",
+    "Lecce" : "Lecce",
+    "Nottingham Forest" : "Nottingham Forest",
+    "Getafe" : "Getafe",
+    "Barcelona" : "Barcelona",
+    "Real Madrid" : "Real Madrid",
+    "Real Sociedad" : "Real Sociedad",
+    "Celta de Vigo" : "Celta de Vigo",
+    "Elche" : "Elche",
+    "Malaga" : "Malaga",
+    "Depor" : "Deportivo La Coruña",
+    "Osasuna" : "Osasuna",
+    "Rayo Vallecano" : "Rayo Vallecano",
+    "Villarreal" : "Villarreal",
+    "Levante" : "Levante",
+    "Athletic" : "Athletic Club",
+    "Racing de Santander" : "Racing Santander",
+    "Manchester City" : "Manchester City",
+    "Brighton" : "Brighton",
+    "Leeds" : "Leeds",
+    "Bournemouth" : "Bournemouth",
+    "Brentford" : "Brentford",
+    "Spurs" : "Tottenham",
+    "Coventry" : "Coventry City",
+    "Ipswich" : "Ipswich",
+    "Crystal Palace" : "Crystal Palace",
+    "Sunderland" : "Sunderland",
+    "Lazio" : "Lazio",
+    "Juventus" : "Juventus",
+    "Frosinone" : "Frosinone",
+    "Bologna" : "Bologna",
+    "Napoli" : "Napoli",
+    "Atalanta" : "Atalanta",
+    "Genoa" : "Genoa",
+    "Cagliari" : "Cagliari",
+    "Torino" : "Torino",
+    "Monza" : "Monza",
+    "Fiorentina" : "Fiorentina",
+    "Parma" : "Parma",
+    "Venezia" : "Venezia",
+    "Sassuolo" : "Sassuolo",
+    "Udinese" : "Udinese"
+}
+
+serverCompetitionDic : dict = {
+    "Premier League" : "Premier League 🏴󠁧󠁢󠁥󠁮󠁧󠁿",
+    "La Liga" : "La Liga 🇪🇸",
+    "Serie A" : "Serie A 🇮🇹",
+    "UEFA Champions League" : "Champion's League 🇪🇺",
+    "UEFA Europa League" : "Europa League 🇪🇺",
+    "Bundesliga" : "Bundesliga 🇩🇪",
+    "Ligue 1" : "Ligue 1🇫🇷",
+    "Süper Lig" : "Süper Lig🇹🇷",
+    "UEFA Europa Conference League" : "Conference League 🇪🇺",
+    "Copa del Rey" : "Copa del Rey🇪🇸",
+    "Coppa Italia" : "Coppa Italia 🇮🇹",
+    "FA Cup" : "FA Cup 🏴󠁧󠁢󠁥󠁮󠁧󠁿"
+}
+
+async def procesarCanales(guild: discord.Guild) -> str:
+    ahora = datetime.now(timezone.utc)
+    creados = borrados = activos = esperando = 0
+    problemas: list[str] = []
+    async with ARCHIVO_LOCK:
+        partidos = readMatches()
+        for clave, fila in list(partidos.items()):
+            kickoff = datetime.fromisoformat(fila["kickoff"])
+            canales = fila.get("canales")
+            titulo = f"{fila['local']} vs {fila['visitante']}"
+            if ahora >= kickoff + timedelta(hours = HORAS_BORRADO):
+                ids = ([canales["foro"]] + canales["voces"]) if canales else []
+                if await deleteChannels(guild, ids):
+                    del partidos[clave]
+                    recordMatches(partidos)
+                    borrados += 1
+                else:
+                    problemas.append(f"{titulo}: no pude borrar todos los canales (se reintenta en la próxima)")
+            elif canales:
+                activos += 1
+            elif kickoff - ahora <= timedelta(hours = HORAS_APERTURA):
+                try:
+                    fila["canales"] = await crearCanalesPartido(guild, fila)
+                    recordMatches(partidos)
+                    creados += 1
+                except (discord.HTTPException, LookupError) as error:
+                    problemas.append(f"{titulo}: {error}")
+            else:
+                esperando += 1
+    resumen = (f"Canales creados: {creados} | Partidos borrados: {borrados} | "
+               f"Con canales activos: {activos} | Esperando: {esperando}")
+    if problemas:
+        resumen += "\n**Problemas:**\n" + "\n".join(f"- {p}" for p in problemas)
+    return resumen
+
+async def crearCanalesPartido(guild: discord.Guild, fila: dict) -> dict:
+    Aficionado = discord.utils.get(guild.roles, name = "Aficionado")
+    nombreCategoria = serverCompetitionDic.get(fila["competicion"])
+    categoria = discord.utils.get(guild.categories, name = nombreCategoria) if nombreCategoria else None
+    if categoria is None:
+        raise LookupError(f"no encuentro la categoría de '{fila['competicion']}'")
+    rolesEquipo = [r for r in (discord.utils.get(guild.roles, name = n) for n in fila["roles"]) if r]
+    if not rolesEquipo:
+        raise LookupError(f"no encuentro los roles {fila['roles']}")
+    rolAdmin = discord.utils.get(guild.roles, name = "Chiqui Mafia")
+    permisosBot = discord.PermissionOverwrite(view_channel = True, manage_channels = True)
+    overwritesForo = {guild.default_role: discord.PermissionOverwrite(view_channel = False), guild.me: permisosBot}
+    for rol in rolesEquipo + ([rolAdmin] if rolAdmin else []):
+        overwritesForo[rol] = discord.PermissionOverwrite(view_channel = True, read_message_history = True, add_reactions = True, create_public_threads = True, send_messages_in_threads = True)
+    creados: list[int] = []
+    try:
+        foro = await guild.create_forum(
+            name = f"{fila['local']} vs {fila['visitante']}",
+            category = categoria,
+            topic = fila["competicion"],
+            overwrites = overwritesForo,
+            reason = "Canales de partido",
+        )
+        creados.append(foro.id)
+
+        voces: list[int] = []
+        for rol in rolesEquipo:
+            overwritesForo[rol] = discord.PermissionOverwrite(view_channel = True, read_message_history = True, add_reactions = True,create_public_threads = True, send_messages_in_threads = True,mention_everyone = False)
+            voz = await guild.create_voice_channel(
+                name = rol.name,
+                category = categoria,
+                overwrites = {
+                    guild.default_role: discord.PermissionOverwrite(view_channel = False, connect = False),
+                    guild.me: permisosBot,
+                    rol: discord.PermissionOverwrite(view_channel = True, connect = True, speak = True, mention_everyone = False),
+                    Aficionado : discord.PermissionOverwrite(view_channel = False)
+                },
+                reason = "Canales de partido",
+            )
+        if Aficionado:
+            overwritesForo[Aficionado] = discord.PermissionOverwrite(mention_everyone = False)
+        creados.append(voz.id)
+        voces.append(voz.id)
+    except Exception:
+        await deleteChannels(guild, creados)
+        raise
+    return {"foro": foro.id, "voces": voces}
+
+async def deleteChannels(guild: discord.Guild, ids: list[int]):
+    done = True
+    for canalId in ids:
+        canal = guild.get_channel(canalId)
+        if canal is None:
+            continue
+        try:
+            await canal.delete(reason = "Partido finalizado")
+        except discord.NotFound:
+            pass
+        except discord.HTTPException as error:
+            print(f"No pude borrar el canal {canalId}: {error!r}")
+            done = False
+    return done
+
+def currentSeason() -> int:
+    today = datetime.now()
+    return today.year if today.month >= 7 else today.year - 1
+
+def pedirIds(ruta: str, reintentos: int = 3, **params) -> dict:
+    url = f"https://soccer.highlightly.net/{ruta}?{urllib.parse.urlencode(params)}"
+    for intento in range(1, reintentos + 1):
+        inicio = time.monotonic()
+        try:
+            request = urllib.request.Request(url, headers={"x-rapidapi-key": API_KEY})
+            with urllib.request.urlopen(request, timeout = 20) as response:
+                cuota = {k: v for k, v in response.headers.items()
+                         if k.lower().startswith("x-ratelimit")}
+                datos = json.load(response)
+            print(f"  OK {ruta} {params} {time.monotonic() - inicio:.1f}s {cuota}")
+            return datos
+        except urllib.error.HTTPError as error:
+            print(f"  HTTP {error.code} en {ruta} {params}: {error.read()[:200]!r}")
+            raise
+        except (TimeoutError, urllib.error.URLError) as error:
+            print(f"  FALLÓ {ruta} {params} (intento {intento}) tras "
+                  f"{time.monotonic() - inicio:.1f}s: {error!r}")
+            time.sleep(2 * intento)
+    raise RuntimeError(f"Sin respuesta de {ruta} {params} tras {reintentos} intentos")
+
+def requestCompetitionCalendar(MaxHoursAhead: int, competitionId: int) -> list[dict]:
+    zona = ZoneInfo("America/Argentina/Buenos_Aires")
+    nuestros = {nombre.casefold().strip() for nombre in teamsDic.values()}
+
+    ahora = datetime.now(timezone.utc)
+    limite = ahora + timedelta(hours=MaxHoursAhead)
+
+    # 1) Pedir la temporada completa, página por página
+    partidos: list[dict] = []
+    total = 0
+    offset = 0
+    for _ in range(15):
+        data = pedirIds("matches", leagueId = competitionId, season = currentSeason(), limit = 100, offset = offset)
+        pagina = data.get("data", [])
+        total = data.get("pagination", {}).get("totalCount", 0)
+        partidos.extend(pagina)
+        offset += len(pagina)
+        if not pagina or offset >= total:
+            break
+
+    # 2) Quedarse con los partidos de nuestros clubes dentro de la ventana
+    tabla: list[dict] = []
+    fechas: list[datetime] = []
+    for p in partidos:
+        if not p.get("date"):
+            continue
+        fecha = datetime.fromisoformat(p["date"].replace("Z", "+00:00"))
+        if fecha.tzinfo is None:
+            fecha = fecha.replace(tzinfo = timezone.utc)
+        fechas.append(fecha)
+
+        local = (p.get("homeTeam") or {}).get("name", "")
+        visitante = (p.get("awayTeam") or {}).get("name", "")
+        if (local.casefold().strip() not in nuestros
+                and visitante.casefold().strip() not in nuestros):
+            continue
+        if (p.get("state") or {}).get("description") not in ESTADOS_PROGRAMADO:
+            continue
+        if not (ahora <= fecha <= limite):
+            continue
+
+        tabla.append({
+            "id": p.get("id"),
+            "competicion": (p.get("league") or {}).get("name", str(competitionId)),
+            "ronda": p.get("round", ""),
+            "fecha": fecha,
+            "local": local,
+            "visitante": visitante,
+        })
+
+    tabla.sort(key = lambda fila: fila["fecha"])
+    return tabla
+
+def readMatches() -> dict:
+    if not ARCHIVO_PARTIDOS.exists():
+        return {}
+    text = ARCHIVO_PARTIDOS.read_text(encoding="utf-8")
+    return json.loads(text) if text.strip() else {}
+
+def recordMatches(matches: dict):
+    temporal = ARCHIVO_PARTIDOS.with_suffix(".tmp")
+    with open(temporal, "w", encoding="utf-8") as file:
+        json.dump(matches, file, ensure_ascii = False, indent = 2)
+    os.replace(temporal, ARCHIVO_PARTIDOS)
+
+async def autocompletar(interaction : discord.Interaction, equipo : str):
+    return [
+        app_commands.Choice(name = v, value = v)
+        for v in dict.fromkeys(teamsDic.values())
+        if equipo.casefold() in v.casefold()
+    ][:25]
+
+class freakyTapia(discord.Client):
+    def __init__(self):
+        super().__init__(intents = discord.Intents.default())
+        self.tree = app_commands.CommandTree(self)
+
+    async def setup_hook(self):
+        self.tree.copy_global_to(guild = GUILD)
+        await self.tree.sync(guild = GUILD)
+
+bot = freakyTapia()
+
+roleInputsArchetype = re.compile(r"\(\s*([^,()]+?)\s*,\s*#?([0-9a-fA-F]{6})\s*\)")
+@bot.tree.command(name = 'crearroles', description = 'recibe una tabla de tuplas (nombreDelRol, #hexColour)')
+@app_commands.describe(lista = "Ej: [(Riber, #009921), (Arsenal, #212243)]")
+@app_commands.guild_only()
+@app_commands.checks.has_role("Chiqui Mafia")
+@app_commands.checks.has_role("API")
+async def crearRoles(interaction: discord.Interaction, lista : str):
+    pairs = roleInputsArchetype.findall(lista)
+    if not pairs:
+        await interaction.response.send_message("No se pudo leer la lista w", ephemeral = True)
+        return
+    if len(pairs) > 25:
+        await interaction.response.send_message("Maximo 25 roles por comando w", ephemeral = True)
+        return
+    await interaction.response.defer(ephemeral = True)
+    guild = interaction.guild
+    created, skipped, failed = [], [], []
+    for roleName, hex in pairs:
+        if discord.utils.get(guild.roles, name = roleName):
+            skipped.append(roleName)
+            continue
+        try:
+            role = await guild.create_role(name = roleName, colour = discord.Colour(int(hex, 16)), hoist = True, mentionable = True)
+            created.append(roleName)
+        except discord.HTTPException as error:
+            failed.append(f'{roleName} -> {error}.')
+        message = []
+        if created: message.append("**Created:**" + ", ".join(created))
+        if skipped: message.append("**Already existed:**", + ", ".join(skipped))
+        if failed: message.append("**Failed:**", + " ,".join(failed))
+        await interaction.followup.send("\n".join(message), ephemeral = True)
+
+@bot.tree.command(name = 'updatefixtures', description = 'recibe los codenames de las competiciones y actualiza sus partidos')
+@app_commands.describe(competition = "Ej: laliga, premierleague, seriea")
+@app_commands.choices(competition = [app_commands.Choice(name = k, value = k) for k in competitionDic])
+@app_commands.guild_only()
+@app_commands.checks.has_role("Chiqui Mafia")
+@app_commands.checks.has_role("API")
+async def updateFixture(interaction : discord.Interaction, competition : str):
+    competitionId = competitionDic.get(competition)
+    await interaction.response.defer(ephemeral = True)
+    try:
+        tabla = await asyncio.to_thread(requestCompetitionCalendar, HORAS_VENTANA, competitionId)
+    except (RuntimeError, OSError) as error:
+        print(f"Error consultando la API ({competition}): {error!r}")
+        await interaction.followup.send("Bobooooo fijate la consolaaaa", ephemeral = False)
+        return
+
+    rolPorNombreApi = {nombre.casefold().strip(): rol for rol, nombre in teamsDic.items()}
+    nuevos = repetidos = 0
+    async with ARCHIVO_LOCK:
+        partidos = readMatches()
+        for fila in tabla:
+            if fila["id"] is None:
+                continue
+            clave = str(fila["id"])
+            if clave in partidos:
+                repetidos += 1
+                continue
+            roles = [
+                rolPorNombreApi[n.casefold().strip()]
+                for n in (fila["local"], fila["visitante"])
+                if n.casefold().strip() in rolPorNombreApi
+            ]
+            partidos[clave] = {
+                "matchId": fila["id"],
+                "kickoff": fila["fecha"].isoformat(),
+                "competicion": fila["competicion"],
+                "local": fila["local"],
+                "visitante": fila["visitante"],
+                "roles": roles,
+            }
+            nuevos += 1
+        if nuevos:
+            recordMatches(partidos)
+
+    await interaction.followup.send(f"**{competition}**: {len(tabla)} partidos de la competicion y de los clubes integrados en las próximas {HORAS_VENTANA} h. "
+        f"Nuevos: {nuevos} | ya anotados: {repetidos}", ephemeral = False )
+
+@bot.tree.command(name = 'updatechannels', description = 'crea y borra los canales de los partidos según su horario')
+@app_commands.guild_only()
+@app_commands.checks.has_role("Chiqui Mafia")
+async def updateChannels(interaction: discord.Interaction):
+    await interaction.response.defer(ephemeral = True)
+    resumen = await procesarCanales(interaction.guild)
+    await interaction.followup.send(resumen, ephemeral = False)
+
+@bot.tree.command(name = 'equipo', description = 'Escribe el nombre de tu club!')
+@app_commands.describe(equipo = "Ej: Roma, Sevilla, Valencia")
+@app_commands.autocomplete(equipo = autocompletar)
+@app_commands.guild_only()
+async def giveTeam(interaction: discord.Interaction, equipo : str):
+    guild = interaction.guild
+    await interaction.response.defer(ephemeral = True)
+    if discord.utils.get(interaction.user.roles, name = "Aficionado") is None:
+        if equipo in dict.fromkeys(teamsDic.values()):
+            await interaction.user.add_roles(discord.utils.get(guild.roles, name = "Aficionado"), discord.utils.get(guild.roles, name = equipo), atomic = False)
+            await interaction.followup.send(f"**{equipo}** agregado a tus roles! Ahora podras acceder a los canales exclusivos de tu equipo, revisalos!")
+        else:
+            await interaction.followup.send("**Equipo no encontrado**", ephemeral = True)
+    else:
+        await interaction.followup.send("**Ya tienes equipo**", ephemeral = True)
+
+bot.run(TOKEN)
