@@ -27,6 +27,17 @@ ADMIN_ROLE = os.getenv('ADMIN_ROLE_ID')
 API_URL = "https://soccer.highlightly.net"
 ESTADOS_PROGRAMADO = {"Not started"}
 ARCHIVO_PARTIDOS = Path(__file__).with_name("matchesHeld.json")
+GITHUB_TOKEN = os.getenv('REPO_ACCESS')
+DATA_REPO = os.getenv('DATA_REPO')
+DATA_PATH = 'matchesHeld.json'
+URL_DATOS = f"https://api.github.com/repos/{DATA_REPO}/contents/{DATA_PATH}"
+HEADERS_GITHUB = {
+    "Authorization" : f"Bearer {GITHUB_TOKEN}",
+    "Accept" : "application/vnd.github+json",
+    "X-GitHub-Api-Version" : "2022-11-28",
+    "User-Agent" : "pasion-extranjera-bot",
+}
+TIMEOUT_GITHUB = aiohttp.ClientTimeout(total = 20)
 HORAS_VENTANA = 120
 ARCHIVO_LOCK = asyncio.Lock()
 HORAS_APERTURA = 48
@@ -129,7 +140,7 @@ async def procesarCanales(guild: discord.Guild) -> str:
     creados = borrados = activos = esperando = 0
     problemas: list[str] = []
     async with ARCHIVO_LOCK:
-        partidos = readMatches()
+        partidos, sha = await readMatches()
         for clave, fila in list(partidos.items()):
             kickoff = datetime.fromisoformat(fila["kickoff"])
             canales = fila.get("canales")
@@ -138,7 +149,7 @@ async def procesarCanales(guild: discord.Guild) -> str:
                 ids = ([canales["foro"]] + canales["voces"]) if canales else []
                 if await deleteChannels(guild, ids):
                     del partidos[clave]
-                    recordMatches(partidos)
+                    sha = await recordMatches(partidos, sha)
                     borrados += 1
                 else:
                     problemas.append(f"{titulo}: no pude borrar todos los canales (se reintenta en la próxima)")
@@ -147,10 +158,16 @@ async def procesarCanales(guild: discord.Guild) -> str:
             elif kickoff - ahora <= timedelta(hours = HORAS_APERTURA):
                 try:
                     fila["canales"] = await crearCanalesPartido(guild, fila)
-                    recordMatches(partidos)
+                except (discord.HTTPException, LookupError) as e:
+                    problemas.append(f"{titulo}: {e}")
+                    continue
+                try:
+                    sha = await recordMatches(partidos, sha)
                     creados += 1
-                except (discord.HTTPException, LookupError) as error:
-                    problemas.append(f"{titulo}: {error}")
+                except aiohttp.ClientError as e:
+                    await deleteChannels(guild, [fila["canales"]["foro"]] + fila["canales"]["voces"])
+                    del fila["canales"]
+                    problemas.append(f"{titulo}: no pude guardar en GitHub ({e})")
             else:
                 esperando += 1
     resumen = (f"Canales creados: {creados} | Partidos borrados: {borrados} | "
@@ -300,17 +317,28 @@ def requestCompetitionCalendar(MaxHoursAhead: int, competitionId: int) -> list[d
     tabla.sort(key = lambda fila: fila["fecha"])
     return tabla
 
-def readMatches() -> dict:
-    if not ARCHIVO_PARTIDOS.exists():
-        return {}
-    text = ARCHIVO_PARTIDOS.read_text(encoding="utf-8")
-    return json.loads(text) if text.strip() else {}
+async def readMatches() -> tuple[dict, str | None]:
+    async with aiohttp.ClientSession(headers = HEADERS_GITHUB, timeout = TIMEOUT_GITHUB) as session:
+        async with session.get(URL_DATOS) as response:
+            if response.status == 404:
+                return {}, None
+            response.raise_for_status()
+            info = await response.json()
+    texto = base64.b64decode(info["content"]).decode("utf-8")
+    return (json.loads(texto) if texto.strip() else {}), info["sha"]
 
-def recordMatches(matches: dict):
-    temporal = ARCHIVO_PARTIDOS.with_suffix(".tmp")
-    with open(temporal, "w", encoding="utf-8") as file:
-        json.dump(matches, file, ensure_ascii = False, indent = 2)
-    os.replace(temporal, ARCHIVO_PARTIDOS)
+async def recordMatches(partidos: dict, sha: str | None) -> str:
+    contenido = json.dumps(partidos, ensure_ascii = False, indent = 2).encode("utf-8")
+    cuerpo = {
+        "message" : "mas partidos gatoooo",
+        "content" : base64.b64encode(contenido).decode("ascii"),
+    }
+    if sha:
+        cuerpo["sha"] = sha
+    async with aiohttp.ClientSession(headers = HEADERS_GITHUB, timeout = TIMEOUT_GITHUB) as session:
+        async with session.put(URL_DATOS, json = cuerpo) as response:
+            response.raise_for_status()
+            return (await response.json())["content"]["sha"]
 
 async def autocompletar(interaction : discord.Interaction, equipo : str):
     return [
@@ -380,32 +408,37 @@ async def updateFixture(interaction : discord.Interaction, competition : str):
 
     rolPorNombreApi = {nombre.casefold().strip(): rol for rol, nombre in teamsDic.items()}
     nuevos = repetidos = 0
-    async with ARCHIVO_LOCK:
-        partidos = readMatches()
-        for fila in tabla:
-            if fila["id"] is None:
-                continue
-            clave = str(fila["id"])
-            if clave in partidos:
-                repetidos += 1
-                continue
-            roles = [
-                rolPorNombreApi[n.casefold().strip()]
-                for n in (fila["local"], fila["visitante"])
-                if n.casefold().strip() in rolPorNombreApi
-            ]
-            partidos[clave] = {
-                "matchId": fila["id"],
-                "kickoff": fila["fecha"].isoformat(),
-                "competicion": fila["competicion"],
-                "local": fila["local"],
-                "visitante": fila["visitante"],
-                "roles": roles,
-            }
-            nuevos += 1
-        if nuevos:
-            recordMatches(partidos)
-
+    try:
+        async with ARCHIVO_LOCK:
+            partidos, sha = await readMatches()
+            for fila in tabla:
+                if fila["id"] is None:
+                    continue
+                clave = str(fila["id"])
+                if clave in partidos:
+                    repetidos += 1
+                    continue
+                roles = [
+                    rolPorNombreApi[n.casefold().strip()]
+                    for n in (fila["local"], fila["visitante"])
+                    if n.casefold().strip() in rolPorNombreApi
+                ]
+                partidos[clave] = {
+                    "matchId": fila["id"],
+                    "kickoff": fila["fecha"].isoformat(),
+                    "competicion": fila["competicion"],
+                    "local": fila["local"],
+                    "visitante": fila["visitante"],
+                    "roles": roles,
+                }
+                nuevos += 1
+            if nuevos:
+                recordMatches(partidos)
+    except aiohttp.ClientError as error:
+        print(f"Error con GitHub: {error!r}")
+        await interaction.followup.send("No pude leer o guardar los datos en GitHub. Revisá la consola.", ephemeral = True)
+        return
+        
     await interaction.followup.send(f"**{competition}**: {len(tabla)} partidos de la competicion y de los clubes integrados en las próximas {HORAS_VENTANA} h. "
         f"Nuevos: {nuevos} | ya anotados: {repetidos}", ephemeral = False )
 
@@ -414,7 +447,11 @@ async def updateFixture(interaction : discord.Interaction, competition : str):
 @app_commands.checks.has_role("Chiqui Mafia")
 async def updateChannels(interaction: discord.Interaction):
     await interaction.response.defer(ephemeral = True)
-    resumen = await procesarCanales(interaction.guild)
+    try:
+        resumen = await procesarCanales(interaction.guild)
+    except aiohttp.ClientError as e:
+        print(f"Error con GitHub: {e!r}")
+        resumen = "No pude leer o guardar en github gato"
     await interaction.followup.send(resumen, ephemeral = False)
 
 @bot.tree.command(name = 'equipo', description = 'Escribe el nombre de tu club!')
