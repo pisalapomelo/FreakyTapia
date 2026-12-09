@@ -339,7 +339,6 @@ async def recordMatches(partidos: dict, sha: str | None) -> str:
     async with aiohttp.ClientSession(headers = HEADERS_GITHUB, timeout = TIMEOUT_GITHUB) as session:
         async with session.put(URL_DATOS, json = cuerpo) as response:
             response.raise_for_status()
-            print(response.json())
             return (await response.json())["content"]["sha"]
 
 async def autocompletar(interaction : discord.Interaction, equipo : str):
@@ -413,7 +412,7 @@ async def updateFixture(interaction : discord.Interaction, competition : str):
     try:
         tabla = await asyncio.to_thread(requestCompetitionCalendar, HORAS_VENTANA, competitionId)
     except (RuntimeError, OSError) as error:
-        print(f"Error consultando la API ({competition}): {error!r}")
+        print(f"Error consultando la API ({competition}): {error}")
         await interaction.followup.send("Bobooooo fijate la consolaaaa", ephemeral = False)
         return
 
@@ -444,7 +443,7 @@ async def updateFixture(interaction : discord.Interaction, competition : str):
                 }
                 nuevos += 1
             if nuevos:
-                recordMatches(partidos, sha)
+                await recordMatches(partidos, sha)
     except aiohttp.ClientError as error:
         print(f"Error con GitHub: {error!r}")
         await interaction.followup.send(f"**Error GITHUB:** {error!r}", ephemeral = True)
@@ -461,8 +460,8 @@ async def updateChannels(interaction: discord.Interaction):
     try:
         resumen = await procesarCanales(interaction.guild)
     except aiohttp.ClientError as e:
-        print(f"Error con GitHub: {e!r}")
-        resumen = f"**ERROR GITHUB:** {e!r}"
+        print(f"Error con GitHub: {e}")
+        resumen = f"**ERROR GITHUB:** {e}"
     await interaction.followup.send(resumen, ephemeral = False)
 
 @bot.tree.command(name = 'equipo', description = 'Escribe el nombre de tu club!')
