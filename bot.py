@@ -339,6 +339,7 @@ async def recordMatches(partidos: dict, sha: str | None) -> str:
     async with aiohttp.ClientSession(headers = HEADERS_GITHUB, timeout = TIMEOUT_GITHUB) as session:
         async with session.put(URL_DATOS, json = cuerpo) as response:
             response.raise_for_status()
+            print(response.json())
             return (await response.json())["content"]["sha"]
 
 async def autocompletar(interaction : discord.Interaction, equipo : str):
