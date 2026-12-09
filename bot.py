@@ -446,8 +446,8 @@ async def updateFixture(interaction : discord.Interaction, competition : str):
             if nuevos:
                 await recordMatches(partidos, sha)
     except aiohttp.ClientError as error:
-        print(f"Error con GitHub: {error!r}")
-        await interaction.followup.send(f"**Error GITHUB:** {error!r}", ephemeral = True)
+        print(f"Error con GitHub: {error}")
+        await interaction.followup.send(f"**Error GITHUB:** {error}", ephemeral = True)
         return
         
     await interaction.followup.send(f"**{competition}**: {len(tabla)} partidos de la competicion y de los clubes integrados en las próximas {HORAS_VENTANA} h. "
