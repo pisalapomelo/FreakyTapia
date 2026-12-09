@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from collections import Counter
 from pathlib import Path
 from dotenv import load_dotenv
+from aiohttp import web
 
 load_dotenv()
 
@@ -29,7 +30,7 @@ ESTADOS_PROGRAMADO = {"Not started"}
 ARCHIVO_PARTIDOS = Path(__file__).with_name("matchesHeld.json")
 GITHUB_TOKEN = os.getenv('REPO_ACCESS')
 DATA_REPO = os.getenv('DATA_REPO')
-DATA_PATH = 'matchesHeld.json'
+DATA_PATH = os.getenv('DATA_PATH','matchesHeld.json')
 URL_DATOS = f"https://api.github.com/repos/{DATA_REPO}/contents/{DATA_PATH}"
 HEADERS_GITHUB = {
     "Authorization" : f"Bearer {GITHUB_TOKEN}",
@@ -347,15 +348,24 @@ async def autocompletar(interaction : discord.Interaction, equipo : str):
         if equipo.casefold() in v.casefold()
     ][:25]
 
+async def responder(request):
+    return web.Response(text = "ok")
+
+async def iniciarServidorWeb():
+    app = web.Application()
+    app.add_routes([web.get("/", responder)])
+    runner = web.AppRunner(app)
+    await runner.setup()
+    await web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", "10000"))).start()
+
 class freakyTapia(discord.Client):
     def __init__(self):
         super().__init__(intents = discord.Intents.default())
         self.tree = app_commands.CommandTree(self)
-
     async def setup_hook(self):
+        await iniciarServidorWeb()
         self.tree.copy_global_to(guild = GUILD)
         await self.tree.sync(guild = GUILD)
-
 bot = freakyTapia()
 
 roleInputsArchetype = re.compile(r"\(\s*([^,()]+?)\s*,\s*#?([0-9a-fA-F]{6})\s*\)")
