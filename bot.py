@@ -334,7 +334,6 @@ async def recordMatches(partidos: dict, sha: str | None) -> str:
     cuerpo = {
         "message" : "mas partidos gatoooo",
         "content" : base64.b64encode(contenido).decode("ascii"),
-        "branch" : "main",
     }
     if sha:
         cuerpo["sha"] = sha
