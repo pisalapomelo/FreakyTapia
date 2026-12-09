@@ -446,7 +446,7 @@ async def updateFixture(interaction : discord.Interaction, competition : str):
                 recordMatches(partidos)
     except aiohttp.ClientError as error:
         print(f"Error con GitHub: {error!r}")
-        await interaction.followup.send("No pude leer o guardar los datos en GitHub. Revisá la consola.", ephemeral = True)
+        await interaction.followup.send(f"**Error GITHUB:** {error!r}", ephemeral = True)
         return
         
     await interaction.followup.send(f"**{competition}**: {len(tabla)} partidos de la competicion y de los clubes integrados en las próximas {HORAS_VENTANA} h. "
@@ -461,7 +461,7 @@ async def updateChannels(interaction: discord.Interaction):
         resumen = await procesarCanales(interaction.guild)
     except aiohttp.ClientError as e:
         print(f"Error con GitHub: {e!r}")
-        resumen = "No pude leer o guardar en github gato"
+        resumen = f"**ERROR GITHUB:** {e!r}"
     await interaction.followup.send(resumen, ephemeral = False)
 
 @bot.tree.command(name = 'equipo', description = 'Escribe el nombre de tu club!')
