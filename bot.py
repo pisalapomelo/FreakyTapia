@@ -1,6 +1,7 @@
 import os
 import discord
 import datetime
+import base64
 from datetime import datetime, timedelta, timezone
 import asyncio
 import json
