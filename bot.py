@@ -443,7 +443,7 @@ async def updateFixture(interaction : discord.Interaction, competition : str):
                 }
                 nuevos += 1
             if nuevos:
-                recordMatches(partidos)
+                recordMatches(partidos, sha)
     except aiohttp.ClientError as error:
         print(f"Error con GitHub: {error!r}")
         await interaction.followup.send(f"**Error GITHUB:** {error!r}", ephemeral = True)
