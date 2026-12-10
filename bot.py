@@ -54,7 +54,10 @@ competitionDic : dict = {
     "bundesligaGE" : 67162,
     "superligTU" : 173537,
     "ligueoneFR" : 52695,
-    "cl" : 722432
+    "cl" : 722432,
+    "coppaItalia" : 117371,
+    "CopaDelRey" : 122477,
+    "FAcup" : 39079
 }
 
 teamsDic : dict = {
