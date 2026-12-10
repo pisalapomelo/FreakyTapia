@@ -333,10 +333,7 @@ async def readMatches() -> tuple[dict, str | None]:
     return (json.loads(texto) if texto.strip() else {}), info["sha"]
 
 async def nextMatch(equipo: str) -> list | None:
-    nombreApi = teamsDic.get(equipo)
-    if nombreApi is None:
-        raise ValueError(f"El rol '{equipo}' no está en teamsDic")
-    clave = nombreApi.casefold().strip()
+    clave = equipo.casefold().strip()
     partidos, _ = await readMatches()
     ahora = datetime.now(timezone.utc)
     proximos = []
@@ -517,4 +514,6 @@ async def getNextMatch(interaction : discord.Interaction, equipo : str):
             await interaction.followup.send(f"**PROXIMO PARTIDO:**    {proximo[0]} vs {proximo[1]}, {proximo[3]} por {proximo[2]}")
         else:
             await interaction.followup.send("**Sin proximos partidos registrados!**")
+    else:
+        await interaction.followup.send("**No encuentro tal equipo. Usa la lista de autocompletado**")
 bot.run(TOKEN)
