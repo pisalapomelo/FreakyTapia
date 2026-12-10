@@ -512,7 +512,7 @@ async def getNextMatch(interaction : discord.Interaction, equipo : str):
     guild = interaction.guild
     await interaction.response.defer(ephemeral = False)
     if equipo in dict.fromkeys(teamsDic.values()):
-        nextMatch = await nextMatch(equipo)
+        proximo = await nextMatch(equipo)
         if nextMatch:
             await interaction.followup.send(f"**PROXIMO PARTIDO:**    {nextMatch[0]} vs {nextMatch[1]}, {nextMatch[3]} por {nextMatch[2]}")
         else:
