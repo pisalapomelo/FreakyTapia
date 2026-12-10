@@ -332,6 +332,25 @@ async def readMatches() -> tuple[dict, str | None]:
     texto = base64.b64decode(info["content"]).decode("utf-8")
     return (json.loads(texto) if texto.strip() else {}), info["sha"]
 
+async def nextMatch(equipo: str) -> list | None:
+    nombreApi = teamsDic.get(equipo)
+    if nombreApi is None:
+        raise ValueError(f"El rol '{equipo}' no está en teamsDic")
+    clave = nombreApi.casefold().strip()
+    partidos, _ = await readMatches()
+    ahora = datetime.now(timezone.utc)
+    proximos = []
+    for fila in partidos.values():
+        kickoff = datetime.fromisoformat(fila["kickoff"])
+        if kickoff <= ahora:
+            continue
+        if clave in (fila["local"].casefold().strip(), fila["visitante"].casefold().strip()):
+            proximos.append((kickoff, fila))
+    if not proximos:
+        return None
+    kickoff, fila = min(proximos, key = lambda x: x[0])
+    return [fila["local"], fila["visitante"], fila["competicion"], f"<t:{int(kickoff.timestamp())}:F>"]
+
 async def recordMatches(partidos: dict, sha: str | None) -> str:
     contenido = json.dumps(partidos, ensure_ascii = False, indent = 2).encode("utf-8")
     cuerpo = {
@@ -484,4 +503,18 @@ async def giveTeam(interaction: discord.Interaction, equipo : str):
     else:
         await interaction.followup.send("**Ya tienes equipo**", ephemeral = True)
 
+@bot.tree.command(name = 'proximopartido', description = 'devuelve el proximo partido del club')
+@app_commands.describe(equipo = "Ej: Getafe, Brighton")
+@app_commands.autocomplete(equipo = autocompletar)
+@app_commands.checks.has_role("Aficionado")
+@app_commands.guild_only()
+async def getNextMatch(interaction : discord.Interaction, equipo : str):
+    guild = interaction.guild
+    await interaction.response.defer(ephemeral = False)
+    if equipo in dict.fromkeys(teamsDic.values()):
+        nextMatch = await nextMatch(equipo)
+        if nextMatch:
+            await interaction.followup.send(f"**PROXIMO PARTIDO:**    {nextMatch[0]} vs {nextMatch[1]}, {nextMatch[3]} por {nextMatch[2]}")
+        else:
+            await interaction.followup.send("**Sin proximos partidos registrados!**")
 bot.run(TOKEN)
