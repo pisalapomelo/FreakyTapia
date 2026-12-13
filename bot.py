@@ -10,6 +10,8 @@ import urllib.request
 import aiohttp
 import time
 import urllib.error
+import csv
+import io
 from discord import app_commands
 from discord.ext import tasks
 from zoneinfo import ZoneInfo
@@ -29,12 +31,25 @@ ADMIN_ROLE = os.getenv('ADMIN_ROLE_ID')
 API_URL = "https://soccer.highlightly.net"
 ESTADOS_PROGRAMADO = {"Not started"}
 ARCHIVO_PARTIDOS = Path(__file__).with_name("matchesHeld.json")
+ARCHIVO_CAMPEONES Path(__file__).with_name("campeones.csv")
 GITHUB_TOKEN = os.getenv('REPO_ACCESS')
+REPO_CAMP_ACCESS = os.getenv("DATA_REPO_CAMP")
+DATA_CAMP_PATH = os.getenv("DATA_PATH", "campeones.csv")
+DATA_REPO_CAMP = os.getenv("DATA_REPO_CAMP")
+COLUMNAS_CAMP = ["NombreDelRol", "LastCrowning", "DaysOnTop", "Crownings"]
+FORMATOS_FECHA = ("%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d")
+URL_CAMPEONES = f"https://api.github.com/repos/{DATA_REPO_CAMP}/contents/{DATA_CAMP_PATH}"
 DATA_REPO = os.getenv('DATA_REPO')
 DATA_PATH = os.getenv('DATA_PATH','matchesHeld.json')
 URL_DATOS = f"https://api.github.com/repos/{DATA_REPO}/contents/{DATA_PATH}"
 HEADERS_GITHUB = {
     "Authorization" : f"Bearer {GITHUB_TOKEN}",
+    "Accept" : "application/vnd.github+json",
+    "X-GitHub-Api-Version" : "2022-11-28",
+    "User-Agent" : "pasion-extranjera-bot",
+}
+HEADERS_CAMP = {
+    "Authorization" : f"Bearer {REPO_CAMP_ACCESS}",
     "Accept" : "application/vnd.github+json",
     "X-GitHub-Api-Version" : "2022-11-28",
     "User-Agent" : "pasion-extranjera-bot",
@@ -368,6 +383,55 @@ async def autocompletar(interaction : discord.Interaction, equipo : str):
         if equipo.casefold() in v.casefold()
     ][:25]
 
+def parsearFecha(texto: str) -> datetime | None:
+    texto = texto.strip()
+    fecha = None
+    try:
+        fecha = datetime.fromisoformat(texto)
+    except ValueError:
+        for formato in FORMATOS_FECHA:
+            try:
+                fecha = datetime.strptime(texto, formato)
+                break
+            except ValueError:
+                continue
+    if fecha is not None and fecha.tzinfo is not None:  # que todas sean comparables entre sí
+        fecha = fecha.astimezone(timezone.utc).replace(tzinfo = None)
+    return fecha
+
+async def getChampion(teamName) -> list | None:
+    async with aiohttp.ClientSession(headers = HEADERS_CAMP, timeout = TIMEOUT_GITHUB) as session:
+    async with session.get(URL_CAMP) as response:
+        response.raise_for_status()
+        texto = (await response.read()).decode("utf-8-sig")
+        lector = csv.DictReader(io.StringIO(texto), skipinitialspace = True)
+        filas = [{k.strip(): (v or "").strip() for k, v in fila.items() if k} for fila in lector]
+        buscado = teamName.casefold().strip()
+        if buscado == "actual":
+            candidatas = [(parsearFecha(f.get("LastCrowning", "")), f) for f in filas]
+            candidatas = [(fecha, f) for fecha, f in candidatas if fecha is not None]
+            if not candidatas:
+                return None
+            fila = max(candidatas, key = lambda x: x[0])[1]
+        else:
+            fila = next((f for f in filas if f.get("NombreDelRol", "").casefold() == buscado), None)
+            if fila is None:
+                return None
+        return [fila.get(columna, "") for columna in COLUMNAS_CAMP]
+
+async def updateChampion():
+    hasChanged = False
+    actual = await getChampion("actual")
+    teamByApi = teamsDic.get(actual) #HACER REQUEST DE ULTIMOS PARTIDOS
+    #Encontrar el campeon actual mirando la columna de last crowning mas joven. Mirar el repo de partidos.
+    #Encontrar partidos del campeon actual con mas de 5 horas de pasado su kickoff. 
+    #Encontrar el resultado de todos aquellos y iterarlos de mas joven a mas viejo
+    #si algun resultado sale q perdio: -> no los hay? Sigue siendo campeon
+    #        el equipo esta en el diccionario? -> es nuevo campeon
+    # Anotar crowning con el timestamp de ese partido, y aritmeticas necesarias. Anotar como rol de discord
+    # Devolver true. y que usen getChampion( EQUIPO ) para sus datos
+    return hasChanged
+
 async def responder(request):
     return web.Response(text = "ok")
 
@@ -516,4 +580,12 @@ async def getNextMatch(interaction : discord.Interaction, equipo : str):
             await interaction.followup.send("**Sin proximos partidos registrados!**")
     else:
         await interaction.followup.send("**No encuentro tal equipo. Usa la lista de autocompletado**")
+
+@bot.tree.command(name = 'actualizarCampeon', description = 'actualiza el campeon')
+@app_commands.has_role("Chiqui Mafia")
+@app_commands.guild_only()
+async def updateChampion():
+
+
+
 bot.run(TOKEN)
