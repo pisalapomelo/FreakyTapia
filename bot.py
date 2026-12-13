@@ -562,7 +562,7 @@ async def writeNewChampion(teamByApi: str, kickoff) -> list[str]:
                 resp.raise_for_status()
             return [fila.get(c, "") for c in COLUMNAS_CAMP]
 
-async def updateChampion():
+async def updateChamp():
     hasChanged = False
     actual = await getChampion("actual")
     idsPartidos = await getLastMatches(actual)
@@ -729,7 +729,7 @@ async def getNextMatch(interaction : discord.Interaction, equipo : str):
 async def updateChampion(interaction : discord.Interaction):
     guild = interaction.guild
     await interaction.response.defer(ephemeral = False)
-    new = await updateChampion()
+    new = await updateChamp()
     if new:
         campeon = await getChampion("actual")
         await interaction.followup.send(f"EL **NUEVO CAMPEON** es ||@{campeon}||!!")
