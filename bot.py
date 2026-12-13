@@ -570,7 +570,7 @@ async def updateChampion():
     if analisis:
         nuevoCampeon, score, kickoff = analisis
         fila = await writeNewChampion(teamsDic[nuevoCampeon], kickoff)
-    # Devolver true. y que usen getChampion( EQUIPO ) para sus datos
+        hasChanged = True
     return hasChanged
 
 async def responder(request):
@@ -725,8 +725,14 @@ async def getNextMatch(interaction : discord.Interaction, equipo : str):
 @bot.tree.command(name = 'actualizarCampeon', description = 'actualiza el campeon')
 @app_commands.has_role("Chiqui Mafia")
 @app_commands.guild_only()
-async def updateChampion():
-
-
+async def updateChampion(interaction : discord.Interaction):
+    guild = interaction.guild
+    await interaction.response.defer(ephemeral = False)
+    new = await updateChampion
+    if new:
+        campeon = await getChampion("actual")
+        await interaction.followup.send(f"EL **NUEVO CAMPEON** es ||@{campeon}||!!")
+    else:
+        await interaction.followup.send("El campeon no cambio!")
 
 bot.run(TOKEN)
