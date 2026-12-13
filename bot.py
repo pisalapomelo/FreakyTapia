@@ -729,7 +729,7 @@ async def getNextMatch(interaction : discord.Interaction, equipo : str):
 async def updateChampion(interaction : discord.Interaction):
     guild = interaction.guild
     await interaction.response.defer(ephemeral = False)
-    new = await updateChampion
+    new = await updateChampion()
     if new:
         campeon = await getChampion("actual")
         await interaction.followup.send(f"EL **NUEVO CAMPEON** es ||@{campeon}||!!")
