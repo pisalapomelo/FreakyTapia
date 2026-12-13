@@ -31,7 +31,7 @@ ADMIN_ROLE = os.getenv('ADMIN_ROLE_ID')
 API_URL = "https://soccer.highlightly.net"
 ESTADOS_PROGRAMADO = {"Not started"}
 ARCHIVO_PARTIDOS = Path(__file__).with_name("matchesHeld.json")
-ARCHIVO_CAMPEONES Path(__file__).with_name("campeones.csv")
+ARCHIVO_CAMPEONES = Path(__file__).with_name("campeones.csv")
 GITHUB_TOKEN = os.getenv('REPO_ACCESS')
 REPO_CAMP_ACCESS = os.getenv("DATA_REPO_CAMP")
 DATA_CAMP_PATH = os.getenv("DATA_PATH", "campeones.csv")
@@ -54,11 +54,14 @@ HEADERS_CAMP = {
     "X-GitHub-Api-Version" : "2022-11-28",
     "User-Agent" : "pasion-extranjera-bot",
 }
+HEADERS_CAMP_JSON = {**HEADERS_CAMP, "Accept": "application/vnd.github+json"}
 TIMEOUT_GITHUB = aiohttp.ClientTimeout(total = 20)
 HORAS_VENTANA = 120
 ARCHIVO_LOCK = asyncio.Lock()
 HORAS_APERTURA = 48
 HORAS_BORRADO = 48
+FINALIZADOS = {"Finished", "Finished after extra time", "Finished after penalties", "Awarded"}
+PATRON_MARCADOR = re.compile(r"(\d+)\s*-\s*(\d+)")
 
 competitionDic : dict = {
     "laligaES" : 119924,
@@ -383,6 +386,10 @@ async def autocompletar(interaction : discord.Interaction, equipo : str):
         if equipo.casefold() in v.casefold()
     ][:25]
 
+def parsearMarcador(texto: str | None) -> tuple[int, int] | None:
+    m = PATRON_MARCADOR.search(texto or "")
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
 def parsearFecha(texto: str) -> datetime | None:
     texto = texto.strip()
     fecha = None
@@ -398,6 +405,73 @@ def parsearFecha(texto: str) -> datetime | None:
     if fecha is not None and fecha.tzinfo is not None:  # que todas sean comparables entre sí
         fecha = fecha.astimezone(timezone.utc).replace(tzinfo = None)
     return fecha
+
+async def getLastMatches(team: str) -> list[int]:
+    nombreApi = teamsDic.get(team)
+    if nombreApi is None:
+        raise ValueError(f"{team}!! no está en teamsDic")
+    clave = nombreApi.casefold().strip()
+    partidos, _ = await readMatches()
+    limite = datetime.now(timezone.utc) - timedelta(hours = 5)
+    pasados = []
+    for fila in partidos.values():
+        kickoff = datetime.fromisoformat(fila["kickoff"])
+        if kickoff > limite:
+            continue
+        if clave in (fila["local"].casefold().strip(), fila["visitante"].casefold().strip()):
+            pasados.append((kickoff, fila["matchId"]))
+    pasados.sort(key = lambda x: x[0], reverse = True)
+    return [matchId for _, matchId in pasados]
+
+FINALIZADOS = {"Finished", "Finished after extra time", "Finished after penalties", "Awarded"}
+PATRON_MARCADOR = re.compile(r"(\d+)\s*-\s*(\d+)")
+
+
+def parsearMarcador(texto: str | None) -> tuple[int, int] | None:
+    m = PATRON_MARCADOR.search(texto or "")
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+async def analyseResults(matches: list, team: str):
+    nombreApi = teamsDic.get(team)
+    if nombreApi is None:
+        raise ValueError(f"{team}!! no está en teamsDic")
+    propio = nombreApi.casefold().strip()
+    rolPorNombreApi = {api.casefold().strip(): rol for rol, api in teamsDic.items()}
+    for matchId in matches:
+        datos = await asyncio.to_thread(pedirIds, f"matches/{matchId}")
+        partido = datos[0] if isinstance(datos, list) and datos else datos
+        if not isinstance(partido, dict):
+            continue
+        estado = partido.get("state") or {}
+        if estado.get("description") not in FINALIZADOS:
+            continue
+        marcador = parsearMarcador((estado.get("score") or {}).get("current"))
+        if marcador is None:
+            continue
+        local = partido["homeTeam"]["name"]
+        visitante = partido["awayTeam"]["name"]
+        golesLocal, golesVisitante = marcador
+        penales = None
+        if golesLocal > golesVisitante: ganador = local
+        elif golesVisitante > golesLocal: ganador = visitante
+        else:
+            penales = parsearMarcador((estado.get("score") or {}).get("penalties"))
+            if (estado.get("description") != "Finished after penalties" or penales is None or penales[0] == penales[1]):
+                continue
+            ganador = local if penales[0] > penales[1] else visitante
+        participantes = {local.casefold().strip(), visitante.casefold().strip()}
+        if propio not in participantes or ganador.casefold().strip() == propio:
+            continue
+        rolGanador = rolPorNombreApi.get(ganador.casefold().strip())
+        if rolGanador is None:
+            continue
+        resultado = f"{local} {golesLocal} - {golesVisitante} {visitante}"
+        if penales:
+            resultado += f" ({penales[0]} - {penales[1]} en penales)"
+        kickoff = datetime.fromisoformat(partido["date"].strip().strip('"').replace("Z", "+00:00"))
+        return [rolGanador, resultado, f"<t:{int(kickoff.timestamp())}:F>"]
+    return False
 
 async def getChampion(teamName) -> list | None:
     async with aiohttp.ClientSession(headers = HEADERS_CAMP, timeout = TIMEOUT_GITHUB) as session:
@@ -419,16 +493,83 @@ async def getChampion(teamName) -> list | None:
                 return None
         return [fila.get(columna, "") for columna in COLUMNAS_CAMP]
 
+def normalizarKickoff(kickoff) -> datetime:
+    """Acepta un datetime, un texto ISO o el formato de Discord <t:UNIX:F>. Devuelve un datetime en UTC."""
+    if isinstance(kickoff, str):
+        m = re.fullmatch(r"<t:(\d+):\w>", kickoff.strip())
+        if m:
+            return datetime.fromtimestamp(int(m.group(1)), tz=timezone.utc)
+        kickoff = datetime.fromisoformat(kickoff.strip().replace("Z", "+00:00"))
+    if kickoff.tzinfo is None:
+        kickoff = kickoff.replace(tzinfo=timezone.utc)  # sin zona horaria se asume UTC
+    return kickoff.astimezone(timezone.utc)
+
+def leerListaFechas(celda: str) -> list[str]:
+    items = [x.strip().strip("'\"") for x in celda.strip().strip("[]").split(",")]
+    return [x for x in items if x]
+
+def escribirListaFechas(fechas: list[str]) -> str:
+    return "[" + ", ".join(fechas) + "]"
+
+async def writeNewChampion(teamByApi: str, kickoff) -> list[str]:
+    rolPorNombreApi = {api.casefold().strip(): rol for rol, api in teamsDic.items()}
+    rol = rolPorNombreApi.get(teamByApi.casefold().strip())
+    if rol is None:
+        raise ValueError(f"'{teamByApi}' no está integrado en teamsDic")
+    nuevaFecha = normalizarKickoff(kickoff).isoformat()  # ej: 2026-12-20T20:00:00+00:00
+    async with aiohttp.ClientSession(headers=HEADERS_CAMP_JSON, timeout=TIMEOUT_GITHUB) as session:
+        for intento in range(2):
+            # 1) Leer el CSV y su sha
+            async with session.get(URL_CAMP) as resp:
+                if resp.status == 404:
+                    texto, sha = "", None
+                else:
+                    resp.raise_for_status()
+                    info = await resp.json()
+                    texto, sha = base64.b64decode(info["content"]).decode("utf-8-sig"), info["sha"]
+            lector = csv.DictReader(io.StringIO(texto), skipinitialspace=True)
+            columnas = [c.strip() for c in (lector.fieldnames or COLUMNAS_CAMP)]
+            filas = [{(k or "").strip(): (v or "").strip() for k, v in f.items() if k} for f in lector]
+
+            # 2) Modificar o agregar la fila del equipo
+            fila = next((f for f in filas if f.get("NombreDelRol", "").casefold() == rol.casefold()), None)
+            if fila is None:
+                fila = dict.fromkeys(columnas, "")
+                fila.update({"NombreDelRol": rol, "LastCrowning": nuevaFecha, "DaysOnTop": "[]", "Crownings": "1"})
+                filas.append(fila)
+            else:
+                previas = leerListaFechas(fila.get("DaysOnTop", ""))
+                if fila.get("LastCrowning"):
+                    previas.append(fila["LastCrowning"])  # la coronación vigente pasa a ser previa
+                fila["DaysOnTop"] = escribirListaFechas(previas)
+                fila["LastCrowning"] = nuevaFecha
+                fila["Crownings"] = str(int(fila.get("Crownings") or 0) + 1)
+
+            # 3) Escribir de vuelta
+            salida = io.StringIO()
+            escritor = csv.DictWriter(salida, fieldnames = columnas, lineterminator = "\n", extrasaction = "ignore", restval = "")
+            escritor.writeheader()
+            escritor.writerows(filas)
+            cuerpo = {
+                "message": f"Nuevo campeón: {rol}",
+                "content": base64.b64encode(salida.getvalue().encode("utf-8")).decode("ascii"),
+            }
+            if sha:
+                cuerpo["sha"] = sha
+            async with session.put(URL_CAMP, json=cuerpo) as resp:
+                if resp.status in (409, 422) and intento == 0:
+                    continue
+                resp.raise_for_status()
+            return [fila.get(c, "") for c in COLUMNAS_CAMP]
+
 async def updateChampion():
     hasChanged = False
     actual = await getChampion("actual")
-    teamByApi = teamsDic.get(actual) #HACER REQUEST DE ULTIMOS PARTIDOS
-    #Encontrar el campeon actual mirando la columna de last crowning mas joven. Mirar el repo de partidos.
-    #Encontrar partidos del campeon actual con mas de 5 horas de pasado su kickoff. 
-    #Encontrar el resultado de todos aquellos y iterarlos de mas joven a mas viejo
-    #si algun resultado sale q perdio: -> no los hay? Sigue siendo campeon
-    #        el equipo esta en el diccionario? -> es nuevo campeon
-    # Anotar crowning con el timestamp de ese partido, y aritmeticas necesarias. Anotar como rol de discord
+    idsPartidos = await getLastMatches(actual)
+    analisis = await analyseResults(idsPartidos, actual)
+    if analisis:
+        nuevoCampeon, score, kickoff = analisis
+        fila = await writeNewChampion(teamsDic[nuevoCampeon], kickoff)
     # Devolver true. y que usen getChampion( EQUIPO ) para sus datos
     return hasChanged
 
