@@ -486,7 +486,7 @@ async def getChampion(teamName) -> list | None:
                 candidatas = [(fecha, f) for fecha, f in candidatas if fecha is not None]
                 if not candidatas:
                     return None
-            fila = max(candidatas, key = lambda x: x[0])[1]
+                fila = max(candidatas, key = lambda x: x[0])[1]
             else:
                 fila = next((f for f in filas if f.get("NombreDelRol", "").casefold() == buscado), None)
                 if fila is None:
