@@ -487,11 +487,11 @@ async def getChampion(teamName) -> list | None:
                 if not candidatas:
                     return None
             fila = max(candidatas, key = lambda x: x[0])[1]
-        else:
-            fila = next((f for f in filas if f.get("NombreDelRol", "").casefold() == buscado), None)
-            if fila is None:
-                return None
-        return [fila.get(columna, "") for columna in COLUMNAS_CAMP]
+            else:
+                fila = next((f for f in filas if f.get("NombreDelRol", "").casefold() == buscado), None)
+                if fila is None:
+                    return None
+            return [fila.get(columna, "") for columna in COLUMNAS_CAMP]
 
 def normalizarKickoff(kickoff) -> datetime:
     """Acepta un datetime, un texto ISO o el formato de Discord <t:UNIX:F>. Devuelve un datetime en UTC."""
