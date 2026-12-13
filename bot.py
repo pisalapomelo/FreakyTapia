@@ -723,7 +723,7 @@ async def getNextMatch(interaction : discord.Interaction, equipo : str):
         await interaction.followup.send("**No encuentro tal equipo. Usa la lista de autocompletado**")
 
 @bot.tree.command(name = 'actualizarCampeon', description = 'actualiza el campeon')
-@app_commands.has_role("Chiqui Mafia")
+@app_commands.checks.has_role("Chiqui Mafia")
 @app_commands.guild_only()
 async def updateChampion(interaction : discord.Interaction):
     guild = interaction.guild
