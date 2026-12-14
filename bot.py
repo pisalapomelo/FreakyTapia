@@ -760,7 +760,7 @@ async def updateChampion(interaction : discord.Interaction):
 @bot.tree.command(name = 'ranking', description = 'lista de campeones segun coronaciones o tiempo')
 @app_commands.checks.has_role("Chiqui Mafia")
 @app_commands.describe(criterio = "days / crownings")
-@app_commands.choices(criterio = ["days", "crownings"])
+@app_commands.choices(criterio = [app_commands.Choice(name = "days", value = "days"), app_commands.Choice(name = "crownings", value = "crownings")])
 @app_commands.guild_only()
 async def championTable(interaction : discord.Interaction, criterio : str):
     guild = interaction.guild
