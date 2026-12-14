@@ -490,7 +490,9 @@ async def getChampion(teamName) -> list | None:
             else:
                 fila = next((f for f in filas if f.get("NombreDelRol", "").casefold() == buscado), None)
                 if fila is None:
+                    print("salio un noneeee")
                     return None
+            print([fila.get(columna, "") for columna in COLUMNAS_CAMP])
             return [fila.get(columna, "") for columna in COLUMNAS_CAMP]
 
 def normalizarKickoff(kickoff) -> datetime:
