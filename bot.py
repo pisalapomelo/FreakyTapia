@@ -770,7 +770,7 @@ async def championTable(interaction : discord.Interaction, criterio : str):
     elif criterio == "crownings":
         tabla = []
         message = ""
-        print(getChampData(), flush = True)
+        print(await getChampData(), flush = True)
         await interaction.followup.send("**LISTA DE CAMPEONES POR CANTIDAD DE CORONACIONES: **" + message[2:])
 
 bot.run(TOKEN)
