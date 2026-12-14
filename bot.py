@@ -209,9 +209,10 @@ async def crearCanalesPartido(guild: discord.Guild, fila: dict) -> dict:
     if not rolesEquipo:
         raise LookupError(f"no encuentro los roles {fila['roles']}")
     rolAdmin = discord.utils.get(guild.roles, name = "Chiqui Mafia")
+    rolCampeon = discord.utils.get(guild.roles, name = "CAMPEON")
     permisosBot = discord.PermissionOverwrite(view_channel = True, manage_channels = True)
     overwritesForo = {guild.default_role: discord.PermissionOverwrite(view_channel = False), guild.me: permisosBot}
-    for rol in rolesEquipo + ([rolAdmin] if rolAdmin else []):
+    for rol in rolesEquipo + ([rolAdmin] if rolAdmin else []) + ([rolCampeon] if rolCampeon else []):
         overwritesForo[rol] = discord.PermissionOverwrite(view_channel = True, read_message_history = True, add_reactions = True, create_public_threads = True, send_messages_in_threads = True)
     creados: list[int] = []
     try:
@@ -577,6 +578,22 @@ async def updateChamp():
         hasChanged = True
     return hasChanged
 
+async def getChampData(teamName: str) -> list | None:
+    headers = {**HEADERS_CAMP, "Accept": "application/vnd.github.raw+json"}
+    async with aiohttp.ClientSession(headers=headers, timeout=TIMEOUT_GITHUB) as session:
+        async with session.get(URL_CAMP) as response:
+            response.raise_for_status()
+            bruto = (await response.read()).decode("utf-8-sig")
+            info = json.loads(bruto)
+            texto = base64.b64decode(info["content"]).decode("utf-8-sig")
+            lector = csv.DictReader(io.StringIO(texto), skipinitialspace=True)
+            buscado = teamName.casefold().strip()
+            for fila in lector:
+                fila = {k.strip(): (v or "").strip() for k, v in fila.items() if k}
+                if fila.get("NombreDelRol", "").casefold() == buscado:
+                    return [fila.get(columna, "") for columna in COLUMNAS_CAMP]
+            return None
+
 async def responder(request):
     return web.Response(text = "ok")
 
@@ -739,5 +756,26 @@ async def updateChampion(interaction : discord.Interaction):
         await interaction.followup.send(f"EL **NUEVO CAMPEON** es ||@{campeon[0]}||!!")
     else:
         await interaction.followup.send("El campeon no cambio!")
+
+@bot.tree.command(name = 'ranking', description = 'lista de campeones segun coronaciones o tiempo')
+@app_commands.checks.has_role("Chiqui Mafia")
+@app_commands.describe(criterio = "days / crownings")
+@app_commands.choices(criterio = ["days", "crownings"])
+@app_commands.guild_only()
+async def championTable(interaction : discord.Interaction, criterio : str):
+    guild = interaction.guild
+    await interaction.response.defer( ephemeral = False )
+    if not criterio in ["days", "crownings"]:
+        await interaction.followup.send("escribi bien FALOPEROOOOO")
+    elif criterio == "crownings":
+        tabla = []
+        message = ""
+        for team in teamsDic.items():
+            data = await getChampData(team)
+            if data:
+                tabla.append([data[0], data[3]])
+        for pair in data:
+            message = message + f", {pair[0]}({pair[1]})"
+        await interaction.followup.send("**LISTA DE CAMPEONES POR CANTIDAD DE CORONACIONES: **" + message[2:])
 
 bot.run(TOKEN)
