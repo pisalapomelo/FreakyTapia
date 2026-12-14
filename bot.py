@@ -480,6 +480,7 @@ async def getChampion(teamName) -> list | None:
             texto = (await response.read()).decode("utf-8-sig")
             lector = csv.DictReader(io.StringIO(texto), skipinitialspace = True)
             filas = [{k.strip(): (v or "").strip() for k, v in fila.items() if k} for fila in lector]
+            print(filas)
             buscado = teamName.casefold().strip()
             if buscado == "actual":
                 candidatas = [(parsearFecha(f.get("LastCrowning", "")), f) for f in filas]
@@ -490,9 +491,7 @@ async def getChampion(teamName) -> list | None:
             else:
                 fila = next((f for f in filas if f.get("NombreDelRol", "").casefold() == buscado), None)
                 if fila is None:
-                    print("salio un noneeee")
                     return None
-            print([fila.get(columna, "") for columna in COLUMNAS_CAMP])
             return [fila.get(columna, "") for columna in COLUMNAS_CAMP]
 
 def normalizarKickoff(kickoff) -> datetime:
