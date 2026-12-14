@@ -578,21 +578,21 @@ async def updateChamp():
         hasChanged = True
     return hasChanged
 
-async def getChampData(teamName: str) -> list | None:
+async def getChampData() -> list[list] | None:
     headers = {**HEADERS_CAMP, "Accept": "application/vnd.github.raw+json"}
     async with aiohttp.ClientSession(headers=headers, timeout=TIMEOUT_GITHUB) as session:
         async with session.get(URL_CAMP) as response:
             response.raise_for_status()
             bruto = (await response.read()).decode("utf-8-sig")
-            info = json.loads(bruto)
-            texto = base64.b64decode(info["content"]).decode("utf-8-sig")
-            lector = csv.DictReader(io.StringIO(texto), skipinitialspace=True)
-            buscado = teamName.casefold().strip()
-            for fila in lector:
-                fila = {k.strip(): (v or "").strip() for k, v in fila.items() if k}
-                if fila.get("NombreDelRol", "").casefold() == buscado:
-                    return [fila.get(columna, "") for columna in COLUMNAS_CAMP]
-            return None
+    info = json.loads(bruto)
+    texto = base64.b64decode(info["content"]).decode("utf-8-sig")
+    lector = csv.DictReader(io.StringIO(texto), skipinitialspace = True)
+    filas = []
+    for fila in lector:
+        fila = {k.strip(): (v or "").strip() for k, v in fila.items() if k}
+        if any(fila.values()):
+            filas.append([fila.get(columna, "") for columna in COLUMNAS_CAMP])
+    return filas or None
 
 async def responder(request):
     return web.Response(text = "ok")
@@ -770,12 +770,7 @@ async def championTable(interaction : discord.Interaction, criterio : str):
     elif criterio == "crownings":
         tabla = []
         message = ""
-        for team in teamsDic.items():
-            data = await getChampData(team)
-            if data:
-                tabla.append([data[0], data[3]])
-        for pair in data:
-            message = message + f", {pair[0]}({pair[1]})"
+        print(getChampData(), flush = True)
         await interaction.followup.send("**LISTA DE CAMPEONES POR CANTIDAD DE CORONACIONES: **" + message[2:])
 
 bot.run(TOKEN)
