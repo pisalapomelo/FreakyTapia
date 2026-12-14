@@ -565,9 +565,8 @@ async def writeNewChampion(teamByApi: str, kickoff) -> list[str]:
 async def updateChamp():
     hasChanged = False
     actual = await getChampion("actual")
-    print(f"ESTE ES EL ACTUAL: {actual}")
-    idsPartidos = await getLastMatches(actual)
-    analisis = await analyseResults(idsPartidos, actual)
+    idsPartidos = await getLastMatches(actual[0])
+    analisis = await analyseResults(idsPartidos, actual[0])
     if analisis:
         nuevoCampeon, score, kickoff = analisis
         fila = await writeNewChampion(teamsDic[nuevoCampeon], kickoff)
