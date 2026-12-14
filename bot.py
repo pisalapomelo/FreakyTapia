@@ -480,7 +480,7 @@ async def getChampion(teamName) -> list | None:
             texto = (await response.read()).decode("utf-8-sig")
             lector = csv.DictReader(io.StringIO(texto), skipinitialspace = True)
             filas = [{k.strip(): (v or "").strip() for k, v in fila.items() if k} for fila in lector]
-            print(texto, flush = True)
+            print(lector, flush = True)
             buscado = teamName.casefold().strip()
             if buscado == "actual":
                 candidatas = [(parsearFecha(f.get("LastCrowning", "")), f) for f in filas]
