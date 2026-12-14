@@ -537,15 +537,17 @@ async def writeNewChampion(teamByApi: str, kickoff) -> list[str]:
             fila = next((f for f in filas if f.get("NombreDelRol", "").casefold() == rol.casefold()), None)
             if fila is None:
                 fila = dict.fromkeys(columnas, "")
-                fila.update({"NombreDelRol": rol, "LastCrowning": nuevaFecha, "DaysOnTop": "[]", "Crownings": "1"})
+                fila.update({"NombreDelRol": rol, "LastCrowning": nuevaFecha, "DaysOnTop": escribirListaFechas([nuevaFecha]), "Crownings": "1"})
                 filas.append(fila)
             else:
                 previas = leerListaFechas(fila.get("DaysOnTop", ""))
-                if fila.get("LastCrowning"):
-                    previas.append(fila["LastCrowning"])  # la coronación vigente pasa a ser previa
+                if fila.get("LastCrowning") and fila["LastCrowning"] not in previas:
+                    previas.append(fila["LastCrowning"])
+                if nuevaFecha not in previas:
+                    previas.append(nuevaFecha)
+                    fila["Crownings"] = str(int(fila.get("Crownings") or 0) + 1)
                 fila["DaysOnTop"] = escribirListaFechas(previas)
                 fila["LastCrowning"] = nuevaFecha
-                fila["Crownings"] = str(int(fila.get("Crownings") or 0) + 1)
 
             # 3) Escribir de vuelta
             salida = io.StringIO()
@@ -567,7 +569,6 @@ async def writeNewChampion(teamByApi: str, kickoff) -> list[str]:
 async def updateChamp():
     hasChanged = False
     actual = await getChampion("actual")
-    print(actual, flush = True)
     idsPartidos = await getLastMatches(actual[0])
     analisis = await analyseResults(idsPartidos, actual[0])
     if analisis:
@@ -735,7 +736,7 @@ async def updateChampion(interaction : discord.Interaction):
     new = await updateChamp()
     if new:
         campeon = await getChampion("actual")
-        await interaction.followup.send(f"EL **NUEVO CAMPEON** es ||@{campeon}||!!")
+        await interaction.followup.send(f"EL **NUEVO CAMPEON** es ||@{campeon[0]}||!!")
     else:
         await interaction.followup.send("El campeon no cambio!")
 
