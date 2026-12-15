@@ -588,7 +588,7 @@ async def getChampData() -> list[list] | None:
         info = json.loads(bruto)
     except ValueError:
         info = None
-    if isInstance("info", dict) and "content" in info:
+    if isinstance("info", dict) and "content" in info:
         texto = base64.b64decode(info["content"]).decode("utf-8-sig")
         lector = csv.DictReader(io.StringIO(texto), skipinitialspace = True)
         filas = []
