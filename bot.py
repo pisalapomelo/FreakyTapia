@@ -584,12 +584,15 @@ async def getChampData() -> list[list] | None:
         async with session.get(URL_CAMP) as response:
             response.raise_for_status()
             bruto = (await response.read()).decode("utf-8-sig")
+            print(f"////////////////DEBUG BRUTO: {bruto}", flush = True)
     try:
         info = json.loads(bruto)
+        print(f"/////////////DEBUG INFO: {info}", flush = True)
     except ValueError:
         info = None
     if isinstance("info", dict) and "content" in info:
         texto = base64.b64decode(info["content"]).decode("utf-8-sig")
+        print(f"/////////////////PRINT TEXTO: {texto}")
         lector = csv.DictReader(io.StringIO(texto), skipinitialspace = True)
         filas = []
         for fila in lector:
