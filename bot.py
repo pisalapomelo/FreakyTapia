@@ -584,15 +584,19 @@ async def getChampData() -> list[list] | None:
         async with session.get(URL_CAMP) as response:
             response.raise_for_status()
             bruto = (await response.read()).decode("utf-8-sig")
-            info = json.loads(bruto)
-            texto = base64.b64decode(info["content"]).decode("utf-8-sig")
-            lector = csv.DictReader(io.StringIO(texto), skipinitialspace = True)
-            filas = []
-            for fila in lector:
-                fila = {k.strip(): (v or "").strip() for k, v in fila.items() if k}
-                if any(fila.values()):
-                    filas.append([fila.get(columna, "") for columna in COLUMNAS_CAMP])
-            return filas or None
+    try:
+        info = json.loads(bruto)
+    except ValueError:
+        info = None
+    if isInstance("info", dict) and "content" in info:
+        texto = base64.b64decode(info["content"]).decode("utf-8-sig")
+        lector = csv.DictReader(io.StringIO(texto), skipinitialspace = True)
+        filas = []
+        for fila in lector:
+            fila = {k.strip(): (v or "").strip() for k, v in fila.items() if k}
+            if any(fila.values()):
+                filas.append([fila.get(columna, "") for columna in COLUMNAS_CAMP])
+        return filas or None
 
 async def responder(request):
     return web.Response(text = "ok")
