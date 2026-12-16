@@ -768,6 +768,8 @@ async def updateChampion(interaction : discord.Interaction):
         async for miembro in guild.fetch_members(limit = None):
             if rolActual in miembro.roles and not (rolCampeon in miembro.roles):
                 await miembro.add_roles(rolCampeon, reason = "bro acordate q sos campeon")
+            if not (rolActual in miembro.roles) and rolCampeon in miembro.roles:
+                await miembro.remove_roles(rolCampeon, reason = "como habra pasao esto")
         await interaction.followup.send(f"El campeon no cambio! Sigue siendo {PodriaSerViejo[0]}")
 
 @bot.tree.command(name = 'ranking', description = 'lista de campeones segun coronaciones o tiempo')
