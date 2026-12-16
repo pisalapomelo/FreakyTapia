@@ -801,6 +801,7 @@ async def championTable(interaction : discord.Interaction, criterio : str):
             hayPresente = False
             for inicio in fechasPorEquipo[i]:
                 siguientes = [f for f in otras if f > inicio]
+                print(siguientes, flush = True)
                 if siguientes:
                     total += (min(siguientes) - inicio).total_seconds() / 86400
                 else:
