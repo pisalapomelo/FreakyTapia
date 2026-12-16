@@ -791,9 +791,9 @@ async def championTable(interaction : discord.Interaction, criterio : str):
         message = ""
         def numeroComoTexto(dias: float) -> str:
             return f"{dias:.2f}".rstrip("0").rstrip(".")
-        data = []
+        datos = []
         for teamData in await getChampData():
-            data.append([teamData[0], teamData[2]])
+            datos.append([teamData[0], teamData[2]])
         fechasPorEquipo = [ [f for f in (parsearFecha(texto) for texto in equipo[1]) if f is not None] for equipo in datos]
         for i in range(len(datos)):
             otras = [f for j, lista in enumerate(fechasPorEquipo) if j != i for f in lista]
