@@ -604,10 +604,10 @@ async def iniciarServidorWeb():
 
 class freakyTapia(discord.Client):
     def __init__(self):
-        self.tree = app_commands.CommandTree(self)
         intents = discord.Intents.default()
         intents.members = True
         super().__init__(intents = intents, **options)
+        self.tree = app_commands.CommandTree(self)
     async def setup_hook(self):
         await iniciarServidorWeb()
         self.tree.copy_global_to(guild = GUILD)
