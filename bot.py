@@ -795,13 +795,13 @@ async def championTable(interaction : discord.Interaction, criterio : str):
         for teamData in await getChampData():
             datos.append([teamData[0], teamData[2]])
         fechasPorEquipo = [ [f for f in (parsearFecha(texto) for texto in equipo[1]) if f is not None] for equipo in datos]
+        print(fechasPorEquipo, flush = True)
         for i in range(len(datos)):
             otras = [f for j, lista in enumerate(fechasPorEquipo) if j != i for f in lista]
             total = 0.0
             hayPresente = False
             for inicio in fechasPorEquipo[i]:
                 siguientes = [f for f in otras if f > inicio]
-                print(siguientes, flush = True)
                 if siguientes:
                     total += (min(siguientes) - inicio).total_seconds() / 86400
                 else:
