@@ -748,13 +748,13 @@ async def getNextMatch(interaction : discord.Interaction, equipo : str):
 async def updateChampion(interaction : discord.Interaction):
     guild = interaction.guild
     await interaction.response.defer(ephemeral = False)
-    rolCampeon = discord.utils.get(guild.roles, "CAMPEON")
+    rolCampeon = discord.utils.get(guild.roles, name = "CAMPEON")
     PodriaSerViejo = await getChampion("actual")
     new = await updateChamp()
     if new:
         campeon = await getChampion("actual")
-        rolViejo = discord.utils.get(guild.roles, PodriaSerViejo[0])
-        rolNuevo = discord.utils.get(guild.roles, campeon[0])
+        rolViejo = discord.utils.get(guild.roles, name = PodriaSerViejo[0])
+        rolNuevo = discord.utils.get(guild.roles, name = campeon[0])
         async for miembro in guild.fetch_members(limit = None):
             if rolViejo in miembro.roles and rolCampeon in miembro.roles:
                 await miembro.remove_roles(rolCampeon, reason = "ya no es campeon")
@@ -762,7 +762,7 @@ async def updateChampion(interaction : discord.Interaction):
                 await miembro.add_roles(rolCampeon, reason = "es campeon!!")
         await interaction.followup.send(f"EL **NUEVO CAMPEON** es ||@{campeon[0]}||!!")
     else:
-        rolActual = discord.utils.get(guild.roles, PodriaSerViejo[0])
+        rolActual = discord.utils.get(guild.roles, name = PodriaSerViejo[0])
         async for miembro in guild.fetch_members(limit = None):
             if rolActual in miembro.roles and not (rolCampeon in miembro.roles):
                 await miembro.add_roles(rolCampeon, reason = "bro acordate q sos campeon")
