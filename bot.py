@@ -809,6 +809,6 @@ async def championTable(interaction : discord.Interaction, criterio : str):
             datos[i].append(texto + "+ Presente" if hayPresente else texto)
         for infoTeam in datos:
             message = message + f", {infoTeam[0]}({infoTeam[2]})"
-            await interaction.followup.send("**LISTA DE CAMPEONES POR CANTIDAD DE DIAS CORONADO: **" + message[2:])
+        await interaction.followup.send("**LISTA DE CAMPEONES POR CANTIDAD DE DIAS CORONADO: **" + message[2:])
 
 bot.run(TOKEN)
