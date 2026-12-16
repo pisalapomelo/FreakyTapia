@@ -748,12 +748,25 @@ async def getNextMatch(interaction : discord.Interaction, equipo : str):
 async def updateChampion(interaction : discord.Interaction):
     guild = interaction.guild
     await interaction.response.defer(ephemeral = False)
+    rolCampeon = discord.utils.get(guild.roles, "CAMPEON")
+    PodriaSerViejo = await getChampion("actual")
     new = await updateChamp()
     if new:
         campeon = await getChampion("actual")
+        rolViejo = discord.utils.get(guild.roles, PodriaSerViejo[0])
+        rolNuevo = discord.utils.get(guild.roles, campeon[0])
+        async for miembro in guild.fetch_members(limit = None):
+            if rolViejo in miembro.roles and rolCampeon in miembro.roles:
+                await miembro.remove_roles(rolCampeon, reason = "ya no es campeon")
+            if rolNuevo in miembro.roles and not (rolCampeon in miembro.roles):
+                await miembro.add_roles(rolCampeon, reason = "es campeon!!")
         await interaction.followup.send(f"EL **NUEVO CAMPEON** es ||@{campeon[0]}||!!")
     else:
-        await interaction.followup.send("El campeon no cambio!")
+        rolActual = discord.utils.get(guild.roles, PodriaSerViejo[0])
+        async for miembro in guild.fetch_members(limit = None):
+            if rolActual in miembro.roles and not (rolCampeon in miembro.roles):
+                await miembro.add_roles(rolCampeon, reason = "bro acordate q sos campeon")
+        await interaction.followup.send(f"El campeon no cambio! Sigue siendo {PodriaSerViejo[0]}")
 
 @bot.tree.command(name = 'ranking', description = 'lista de campeones segun coronaciones o tiempo')
 @app_commands.checks.has_role("Chiqui Mafia")
@@ -766,10 +779,32 @@ async def championTable(interaction : discord.Interaction, criterio : str):
     if not criterio in ["days", "crownings"]:
         await interaction.followup.send("escribi bien FALOPEROOOOO")
     elif criterio == "crownings":
-        tabla = []
         message = ""
         for teamData in await getChampData():
             message = message + f", {teamData[0]}({teamData[-1]})"
         await interaction.followup.send("**LISTA DE CAMPEONES POR CANTIDAD DE CORONACIONES: **" + message[2:])
+    else:
+        message = ""
+        def numeroComoTexto(dias: float) -> str:
+            return f"{dias:.2f}".rstrip("0").rstrip(".")
+        data = []
+        for teamData in await getChampData():
+            data.append([teamData[0], teamData[2]])
+        fechasPorEquipo = [ [f for f in (parsearFecha(texto) for texto in equipo[1]) if f is not None] for equipo in datos]
+        for i in range(len(datos)):
+            otras = [f for j, lista in enumerate(fechasPorEquipo) if j != i for f in lista]
+            total = 0.0
+            hayPresente = False
+            for inicio in fechasPorEquipo[i]:
+                siguientes = [f for f in otras if f > inicio]
+                if siguientes:
+                    total += (min(siguientes) - inicio).total_seconds() / 86400
+                else:
+                    hayPresente = True
+            texto = numeroComoTexto(total)
+            datos[i].append(texto + "+ Presente" if hayPresente else texto)
+        for infoTeam in datos:
+            message = message + f", {infoTeam[0]}({infoTeam[2]})"
+            await interaction.followup.send("**LISTA DE CAMPEONES POR CANTIDAD DE DIAS CORONADO: **" + message[2:])
 
 bot.run(TOKEN)
